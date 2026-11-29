@@ -1,0 +1,259 @@
+{
+  "schema": "iris-strata-reporting-fixture/1",
+  "synthetic": true,
+  "data_kind": "synthetic",
+  "isotope_readout_present": true,
+  "isotope_readout_field": "old_fraction",
+  "description": "Synthetic strata reporting fixture exercising evaluable, unevaluable (with explicit exclusion reasons), and missing strata per scenario. Counts are descriptive within each scenario only; correlated records and reused scenarios are never treated as independent, pooled across scenarios, or summarized with Wilson intervals.",
+  "concentration_ladder_reference": {
+    "compound": "TPC2-A1-P",
+    "range_uM": [1.05, 105.0],
+    "anchor_ec50_uM": 10.5,
+    "anchor_ec50_sd_uM": 1.9,
+    "anchor_assay": "whole_cell_Ca2_plus_HEK293",
+    "anchor_citation": "Gerndt et al., 2020",
+    "upper_end_status": "exploratory_pending_solubility_cytotoxicity_gate"
+  },
+  "scenarios": [
+    {
+      "scenario_id": "kt939_thiamidol_ratio_1_50_boundary",
+      "description": "Synthetic paired KT-939 vs thiamidol boundary scenario exercising evaluable paired fits, post-withdrawal QC exclusion, and uncollected donor strata.",
+      "compound_arm": "KT-939_vs_thiamidol_synthetic",
+      "records": [
+        {
+          "record_id": "s1-mnt1-r0",
+          "system": "MNT-1",
+          "replicate": 0,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s1-mnt1-r1",
+          "system": "MNT-1",
+          "replicate": 1,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s1-d1-r0",
+          "system": "synthetic_donor_1",
+          "replicate": 0,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s1-d1-r1",
+          "system": "synthetic_donor_1",
+          "replicate": 1,
+          "status": "unevaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": "insufficient_post_withdrawal_timepoints"
+        },
+        {
+          "record_id": "s1-d2-r0",
+          "system": "synthetic_donor_2",
+          "replicate": 0,
+          "status": "missing",
+          "paired_exposure_complete": false,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": false,
+            "old_fraction": false,
+            "compound": false
+          },
+          "exclusion_reason": null,
+          "missing_reason": "uncollected_in_reduced_stratum"
+        },
+        {
+          "record_id": "s1-d2-r1",
+          "system": "synthetic_donor_2",
+          "replicate": 1,
+          "status": "missing",
+          "paired_exposure_complete": false,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": false,
+            "old_fraction": false,
+            "compound": false
+          },
+          "exclusion_reason": null,
+          "missing_reason": "unmeasured_donor_stratum"
+        }
+      ]
+    },
+    {
+      "scenario_id": "tpc2_a1_p_ladder_1_05_to_105uM_exploratory",
+      "description": "Synthetic TPC2-A1-P ladder (1.05-105 uM, 0.1x-10x around 10.5 +/- 1.9 uM whole-cell Ca2+ EC50 from Gerndt et al., 2020) exercising upper-end exploratory solubility/cytotoxicity gate trips and unmeasured strata.",
+      "compound_arm": "TPC2-A1-P_synthetic",
+      "records": [
+        {
+          "record_id": "s2-mnt1-1_05uM-r0",
+          "system": "MNT-1",
+          "replicate": 0,
+          "concentration_uM": 1.05,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s2-mnt1-10_5uM-r1",
+          "system": "MNT-1",
+          "replicate": 1,
+          "concentration_uM": 10.5,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s2-mnt1-105uM-r2",
+          "system": "MNT-1",
+          "replicate": 2,
+          "concentration_uM": 105.0,
+          "status": "unevaluable",
+          "paired_exposure_complete": false,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": "solubility_cytotoxicity_gate_trip_at_105uM_exploratory_upper_end"
+        },
+        {
+          "record_id": "s2-d1-31_5uM-r0",
+          "system": "synthetic_donor_1",
+          "replicate": 0,
+          "concentration_uM": 31.5,
+          "status": "unevaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": "failed_qc_lcms_spike_recovery_out_of_range"
+        },
+        {
+          "record_id": "s2-d1-105uM-r1",
+          "system": "synthetic_donor_1",
+          "replicate": 1,
+          "concentration_uM": 105.0,
+          "status": "missing",
+          "paired_exposure_complete": false,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": false,
+            "old_fraction": false,
+            "compound": false
+          },
+          "exclusion_reason": null,
+          "missing_reason": "deferred_pending_solubility_cytotoxicity_gate"
+        }
+      ]
+    },
+    {
+      "scenario_id": "paired_washout_qc_and_uncollected_controls",
+      "description": "Synthetic control scenario verifying that failed QC exclusions and uncollected strata remain distinct descriptive counts alongside evaluable paired records.",
+      "compound_arm": "KT-939_vs_thiamidol_synthetic",
+      "records": [
+        {
+          "record_id": "s3-mnt1-r0",
+          "system": "MNT-1",
+          "replicate": 0,
+          "status": "evaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": null
+        },
+        {
+          "record_id": "s3-d1-r0",
+          "system": "synthetic_donor_1",
+          "replicate": 0,
+          "status": "unevaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": true,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": "failed_qc_cell_viability_below_threshold"
+        },
+        {
+          "record_id": "s3-d1-r1",
+          "system": "synthetic_donor_1",
+          "replicate": 1,
+          "status": "unevaluable",
+          "paired_exposure_complete": true,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": true,
+            "old_fraction": true,
+            "compound": true
+          },
+          "exclusion_reason": "insufficient_post_withdrawal_timepoints"
+        },
+        {
+          "record_id": "s3-d2-r0",
+          "system": "synthetic_donor_2",
+          "replicate": 0,
+          "status": "missing",
+          "paired_exposure_complete": false,
+          "withdrawal_complete": false,
+          "readouts": {
+            "total": false,
+            "old_fraction": false,
+            "compound": false
+          },
+          "exclusion_reason": null,
+          "missing_reason": "uncollected_primary_donor_stratum"
+        }
+      ]
+    }
+  ]
+}

@@ -88,7 +88,11 @@ def _paired_decisions(records):
         system = record["system"]
         if not isinstance(system, str) or not system.strip() or system != system.strip():
             raise ValueError("Synthetic system identity must be a nonempty unambiguous string.")
-        key = (system, record["replicate"])
+        replicate = record.get("replicate")
+        if not ((type(replicate) is int and replicate >= 0)
+                or (isinstance(replicate, str) and replicate and replicate.strip() == replicate)):
+            raise ValueError("Synthetic replicate identity must be a nonnegative integer or nonempty trimmed string.")
+        key = (system, replicate)
         if key in decisions:
             raise ValueError(f"Duplicate synthetic pair: {key}")
         decision = record.get("decision")
@@ -100,6 +104,11 @@ def _paired_decisions(records):
                 raise ValueError("Evaluable fits require a finite symmetric half-time ratio of at least one")
         decisions[key] = decision
     return decisions
+
+
+def _pair_order(key):
+    system, replicate = key
+    return system, isinstance(replicate, str), replicate
 
 
 def _decisions_by_system(decisions):
@@ -149,7 +158,8 @@ def _ratio_cutoff_sensitivity(ratios, cutoffs):
 
 def _three_design_agreement(decisions, cutoffs):
     common = set.intersection(*(set(pairs) for pairs in decisions.values()))
-    total_distinct_pairs = len(set().union(*decisions.values()))
+    observed = set().union(*decisions.values())
+    total_distinct_pairs = len(observed)
     coverage = {
         design: {
             "observed_pairs": len(pairs),
@@ -159,10 +169,16 @@ def _three_design_agreement(decisions, cutoffs):
         for design, pairs in decisions.items()
     }
     ratios = []
-    for key in sorted(common):
-        fits = [pairs[key] for pairs in decisions.values()]
-        if all(fit["status"] == "evaluable" for fit in fits):
-            ratios.append([fit["symmetric_half_time_ratio"] for fit in fits])
+    excluded = []
+    for key in sorted(observed, key=_pair_order):
+        absent = [design for design, pairs in decisions.items() if key not in pairs]
+        unevaluable = [design for design, pairs in decisions.items()
+                       if key in pairs and pairs[key]["status"] == "not_evaluable"]
+        if absent or unevaluable:
+            excluded.append({"system": key[0], "replicate": key[1],
+                             "absent_designs": absent, "unevaluable_designs": unevaluable})
+        else:
+            ratios.append([pairs[key]["symmetric_half_time_ratio"] for pairs in decisions.values()])
     counts = []
     for cutoff in cutoffs:
         all_below = sum(max(values) < cutoff for values in ratios)
@@ -171,6 +187,7 @@ def _three_design_agreement(decisions, cutoffs):
                        "designs_disagree": len(ratios) - all_below - all_at_or_above})
     return {"pairs_in_any_design": total_distinct_pairs, "coverage_by_design": coverage,
             "matched_pairs": len(common), "evaluable_in_all_three": len(ratios),
+            "excluded_from_ratio_agreement": excluded,
             "unevaluable_in_one_or_more": len(common) - len(ratios), "operator": "<", "counts": counts}
 
 
@@ -446,7 +463,7 @@ def compare_nested_designs(results, *, additional_cutoffs=()):
             child = decisions[nested]
             if not child or child.keys() - parent.keys():
                 raise ValueError(f"Expected {nested} pairs nested in {baseline} for {scenario['name']}")
-            matches = [(key, parent[key], child[key]) for key in sorted(child)]
+            matches = [(key, parent[key], child[key]) for key in sorted(child, key=_pair_order)]
             matched_counts, ratios = _matched_comparison_counts(matches, cutoffs)
             changes = [abs(after - before) for _, before, after in ratios]
             matches_by_system = {}

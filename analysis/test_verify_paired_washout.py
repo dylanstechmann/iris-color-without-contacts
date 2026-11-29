@@ -177,6 +177,12 @@ class PairedReceiptTest(unittest.TestCase):
         })
         self.assertEqual((report["matched_pairs"], report["evaluable_in_all_three"],
                           report["unevaluable_in_one_or_more"]), (2, 1, 1))
+        self.assertEqual(report["excluded_from_ratio_agreement"], [
+            {"system": "fixture", "replicate": 1, "absent_designs": [], "unevaluable_designs": ["reduced"]},
+            {"system": "fixture", "replicate": 2, "absent_designs": ["minimal"], "unevaluable_designs": []},
+            {"system": "fixture", "replicate": 3, "absent_designs": ["reduced", "minimal"],
+             "unevaluable_designs": ["full"]},
+        ])
         self.assertEqual([(row["cutoff"], row["all_below"], row["all_at_or_above"], row["designs_disagree"])
                           for row in report["counts"]],
                          [(1.4, 0, 1, 0), (1.49, 0, 0, 1), (1.50, 0, 0, 1), (1.51, 1, 0, 0)])
@@ -343,6 +349,20 @@ class ScenarioSummaryTests(unittest.TestCase):
             with self.subTest(report=report.__name__):
                 with self.assertRaisesRegex(ValueError, "Duplicate synthetic pair"):
                     report(document)
+
+    def test_exclusions_keep_numeric_and_text_replicates_distinct(self):
+        document = self.document()
+        for design in document["scenarios"][0]["designs"].values():
+            for row in design["records"]:
+                row["replicate"] = {"r1": 1, "r2": "1", "r3": 3}[row["replicate"]]
+        agreement, = compare_nested_designs(document)["three_design_ratio_agreement"]
+        self.assertEqual(agreement["evaluable_in_all_three"], 1)
+        self.assertEqual([row["replicate"] for row in agreement["excluded_from_ratio_agreement"]],
+                         [1, 3, 1])
+        for ambiguous in (True, 1.0, None, [], "", " r1"):
+            document["scenarios"][0]["designs"]["full"]["records"][0]["replicate"] = ambiguous
+            with self.subTest(ambiguous=ambiguous), self.assertRaisesRegex(ValueError, "replicate identity"):
+                compare_nested_designs(document)
 
     def test_cli_flag_requires_compare_nested(self):
         import subprocess

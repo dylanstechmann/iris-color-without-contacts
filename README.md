@@ -27,6 +27,9 @@ among that total. Its `observed_outside_match` counts pairs present in this
 design and missing from at least one other design. Matched pairs with an
 unevaluable fit are counted separately. The counts describe the stored
 synthetic fits and use the strict `ratio < cutoff` comparison.
+Each entry in `excluded_from_ratio_agreement` names one omitted synthetic pair
+and lists which designs lack the record and which have an unevaluable fit.
+A pair can have both reasons across different designs.
 
 Add `--scenario-summary` alongside `--compare-nested` to report observed and
 shared evaluable pair counts per scenario and per exact system identity. The
@@ -44,6 +47,18 @@ replication, pooled-scenario inference, or evidence for a preferred design.
 The isotope old/new `old_fraction` readout remains mandatory.
 
 Omit `--compare-nested` for the receipt check alone. Use `--assumptions PATH` if the run used a different input file.
+
+### Synthetic strata reporting audit and Research Desk receipt export
+
+Two stdlib-only scripts extend read-only reporting checks without modifying the pinned evidence-gap matrix or archived paired-washout run:
+
+```bash
+python3 -B analysis/audit_strata_reporting.py
+python3 -B analysis/export_desk_receipt.py
+```
+
+- `analysis/audit_strata_reporting.py` validates `analysis/strata-reporting-fixture.json` (`iris-strata-reporting-fixture/1`, synthetic only) across three scenarios covering `evaluable`, `unevaluable` (with explicit `exclusion_reason`, including exploratory upper-end 105 uM TPC2-A1-P solubility/cytotoxicity gate trips), and `missing` (uncollected, never coerced to zero) strata. It fails closed if the mandatory `old_fraction` isotope readout is absent, an unknown status appears, an `unevaluable` record omits `exclusion_reason`, or pooled-scenario / Wilson-interval statistics are injected or requested, emitting `iris-strata-reporting-audit/1` with descriptive per-scenario counts only.
+- `analysis/export_desk_receipt.py` combines the read-only paired-washout verification (`analysis/verify_artifacts.py`), the strata-reporting audit, and the exact SHA-256 pin of `research/evidence-gap-matrix.md` to emit a deterministic provenance receipt (`iris-color-without-contacts/desk-receipt/1`) for Research Desk (`regen-workbench`) and inert barcode/evidence logistics (`humanoid-robotics`), with `human_intervention_authorized: false`, `owner_wet_lab_gates_pending: true`, and `scientific_review: "not_established_by_this_tool"`.
 
 The optics model melanin spectral shapes now use pinned measured Sarna & Swartz 1988 extinction coefficients (see [analysis/optics-v1-measured-melanin-run-2026-11-09/](analysis/optics-v1-measured-melanin-run-2026-11-09/) and [analysis/hue-window-measured-melanin-run-2026-11-09/](analysis/hue-window-measured-melanin-run-2026-11-09/)). The qualitative finding from the hue-window re-run is unchanged versus the earlier power-law assumption: orange and purple CIELAB windows remain unreachable over a dark pigment-epithelium back, and a strong translucent-red back return is still required.
 
