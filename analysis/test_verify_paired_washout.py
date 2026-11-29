@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -11,13 +12,16 @@ from verify_artifacts import DECISION_FIELDS, compare_nested_designs, digest, ve
 class PairedReceiptTest(unittest.TestCase):
     def test_cli_reproduces_archive_cutoff_example(self):
         root = Path(__file__).resolve().parent
+        run = root / "washout-paired-design-simulation-run-2026-11-15"
+        expected_receipt = digest(run / "receipt.json")
         output = subprocess.check_output([
             sys.executable, str(root / "verify_artifacts.py"),
-            "--paired-washout", str(root / "washout-paired-design-simulation-run-2026-11-15"),
+            "--paired-washout", str(run), "--receipt-sha256", expected_receipt,
             "--compare-nested", "--ratio-cutoff", "1.497",
         ])
         report = json.loads(output)
         self.assertEqual((report["outputs_verified"], report["sources_verified"]), (2, 4))
+        self.assertEqual(report["receipt_sha256"], expected_receipt)
         comparisons = report["nested_design_comparison"]["comparisons"]
         self.assertEqual(len(comparisons), 12)
         boundary = next(row for row in comparisons
@@ -27,6 +31,77 @@ class PairedReceiptTest(unittest.TestCase):
         counts = {row["cutoff"]: row["disagreements"]
                   for row in boundary["ratio_only_cutoff_sensitivity"]["counts"]}
         self.assertEqual(counts, {1.49: 0, 1.497: 1, 1.5: 0, 1.51: 0})
+        disagreeing_systems = []
+        for system, row in boundary["by_system"].items():
+            system_counts = {count["cutoff"]: count
+                             for count in row["ratio_only_cutoff_sensitivity"]["counts"]}
+            self.assertEqual(set(system_counts), {1.49, 1.497, 1.50, 1.51})
+            if system_counts[1.497]["disagreements"]:
+                disagreeing_systems.append(system)
+                self.assertEqual(system_counts[1.497]["baseline_below"],
+                                 system_counts[1.497]["nested_below"] + 1)
+                self.assertTrue(any(
+                    window["system"] == system
+                    and window["lower_exclusive"] < 1.497 <= window["upper_inclusive"]
+                    for window in row["ratio_only_cutoff_sensitivity"]["disagreement_windows"]
+                ))
+        self.assertEqual(disagreeing_systems, ["MNT-1"])
+
+    def test_cli_scenario_summary_matches_archived_pair_counts(self):
+        root = Path(__file__).resolve().parent
+        output = subprocess.check_output([
+            sys.executable, str(root / "verify_artifacts.py"),
+            "--paired-washout", str(root / "washout-paired-design-simulation-run-2026-11-15"),
+            "--compare-nested", "--scenario-summary", "--ratio-cutoff", "1.497",
+        ])
+        report = json.loads(output)
+        self.assertEqual((report["outputs_verified"], report["sources_verified"]), (2, 4))
+        scenarios = report["scenario_summary"]["scenarios"]
+        self.assertEqual(set(scenarios), {"ratio_1_00", "ratio_1_25", "ratio_1_50", "ratio_2_00"})
+        for name, row in scenarios.items():
+            with self.subTest(scenario=name):
+                self.assertEqual(row["observed_pairs_by_design"],
+                                 {"full": 9, "reduced": 4, "minimal": 4})
+                self.assertEqual(row["pairs_in_any_design"], 9)
+                self.assertEqual(row["shared_evaluable_pairs"], 4)
+                self.assertEqual(row["unevaluable_within_shared_pairs"], 0)
+                self.assertEqual(set(row["by_system"]), {"MNT-1", "synthetic_donor_1", "synthetic_donor_2"})
+                for system in ("MNT-1", "synthetic_donor_1"):
+                    self.assertEqual(row["by_system"][system], {
+                        "observed_pairs_by_design": {"full": 3, "reduced": 2, "minimal": 2},
+                        "pairs_in_any_design": 3, "matched_pairs": 2,
+                        "shared_evaluable_pairs": 2, "unevaluable_within_shared_pairs": 0,
+                    })
+                self.assertEqual(row["by_system"]["synthetic_donor_2"], {
+                    "observed_pairs_by_design": {"full": 3, "reduced": 0, "minimal": 0},
+                    "pairs_in_any_design": 3, "matched_pairs": 0,
+                    "shared_evaluable_pairs": 0, "unevaluable_within_shared_pairs": 0,
+                })
+                for field in ("pairs_in_any_design", "shared_evaluable_pairs",
+                              "unevaluable_within_shared_pairs"):
+                    self.assertEqual(sum(stratum[field] for stratum in row["by_system"].values()), row[field])
+                for design, count in row["observed_pairs_by_design"].items():
+                    self.assertEqual(sum(stratum["observed_pairs_by_design"][design]
+                                         for stratum in row["by_system"].values()), count)
+        comparisons = report["nested_design_comparison"]["comparisons"]
+        for comparison in comparisons:
+            with self.subTest(scenario=comparison["scenario"], baseline=comparison["baseline_design"],
+                              nested=comparison["nested_design"]):
+                strata = comparison["by_system"].values()
+                for field in ("matched_pairs", "baseline_only_pairs", "ratio_change_evaluable_pairs"):
+                    self.assertEqual(sum(row[field] for row in strata), comparison[field])
+                for field, transitions in comparison["conditions"].items():
+                    system_transitions = Counter()
+                    for row in strata:
+                        system_transitions.update(row["conditions"][field])
+                    self.assertEqual(dict(system_transitions), transitions)
+                for count in comparison["ratio_only_cutoff_sensitivity"]["counts"]:
+                    cutoff = count["cutoff"]
+                    for field in ("baseline_below", "nested_below", "disagreements"):
+                        self.assertEqual(sum(next(row_count[field] for row_count in
+                                                  row["ratio_only_cutoff_sensitivity"]["counts"]
+                                                  if row_count["cutoff"] == cutoff) for row in strata), count[field])
+        self.assertIn("not independent observations", report["scenario_summary"]["interpretation"])
 
     def test_nested_comparison_matches_pair_identity_and_preserves_not_evaluable(self):
         def fit(replicate, ratio):
@@ -135,6 +210,17 @@ class PairedReceiptTest(unittest.TestCase):
             report = verify_paired_washout(run, assumptions, source_root=source)
             self.assertEqual((report["outputs_verified"], report["sources_verified"]), (2, 4))
 
+            original_pin = report["receipt_sha256"]
+            receipt_bytes = receipt_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "64 lowercase hexadecimal characters"):
+                verify_paired_washout(run, assumptions, source_root=source, expected_receipt_sha256="bad")
+            receipt_path.write_bytes(receipt_bytes + b"\n")
+            self.assertNotEqual(verify_paired_washout(run, assumptions, source_root=source)["receipt_sha256"],
+                                original_pin)
+            with self.assertRaisesRegex(ValueError, "receipt differs from the expected SHA-256"):
+                verify_paired_washout(run, assumptions, source_root=source, expected_receipt_sha256=original_pin)
+            receipt_path.write_bytes(receipt_bytes)
+
             (run / "results.json").write_text("tamper!", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "output differs.*results.json"):
                 verify_paired_washout(run, assumptions, source_root=source)
@@ -143,3 +229,126 @@ class PairedReceiptTest(unittest.TestCase):
             receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "must name both output files"):
                 verify_paired_washout(run, assumptions, source_root=source)
+
+
+class ScenarioSummaryTests(unittest.TestCase):
+    @staticmethod
+    def document():
+        def record(system, replicate, status, ratio=None):
+            decision = {"status": status}
+            if status == "evaluable":
+                decision.update(dict.fromkeys(DECISION_FIELDS, ratio < 1.5),
+                                symmetric_half_time_ratio=ratio)
+            return {"system": system, "replicate": replicate, "decision": decision}
+
+        designs = {
+            "full": {"records": [
+                record("synthetic-a", "r1", "evaluable", 1.2),
+                record("synthetic-a", "r2", "evaluable", 1.4),
+                record("synthetic-a", "r3", "evaluable", 1.6),
+                record("synthetic-b", "r1", "evaluable", 1.3),
+            ]},
+            "reduced": {"records": [
+                record("synthetic-a", "r1", "evaluable", 1.2),
+                record("synthetic-a", "r2", "evaluable", 1.4),
+            ]},
+            "minimal": {"records": [
+                record("synthetic-a", "r1", "not_evaluable"),
+                record("synthetic-a", "r2", "evaluable", 1.4),
+            ]},
+        }
+        return {"schema_version": "washout-paired-design-simulation/2", "data_kind": "synthetic",
+                "proposed_decision_metadata": {"symmetric_half_time_ratio": {"threshold": 1.5}},
+                "scenarios": [{"name": "synthetic-case", "half_time_ratio": 2.0, "designs": designs}]}
+
+    def test_counts_per_design_system_and_shared_evaluable(self):
+        from verify_artifacts import scenario_summary
+        summary = scenario_summary(self.document())
+        row = summary["scenarios"]["synthetic-case"]
+        self.assertEqual(row["observed_pairs_by_design"], {"full": 4, "reduced": 2, "minimal": 2})
+        self.assertEqual(row["pairs_in_any_design"], 4)
+        self.assertEqual(row["shared_evaluable_pairs"], 1)
+        self.assertEqual(row["unevaluable_within_shared_pairs"], 1)
+        self.assertEqual(row["by_system"], {
+            "synthetic-a": {
+                "observed_pairs_by_design": {"full": 3, "reduced": 2, "minimal": 2},
+                "pairs_in_any_design": 3, "matched_pairs": 2,
+                "shared_evaluable_pairs": 1, "unevaluable_within_shared_pairs": 1,
+            },
+            "synthetic-b": {
+                "observed_pairs_by_design": {"full": 1, "reduced": 0, "minimal": 0},
+                "pairs_in_any_design": 1, "matched_pairs": 0,
+                "shared_evaluable_pairs": 0, "unevaluable_within_shared_pairs": 0,
+            },
+        })
+        self.assertIn("not independent observations", summary["interpretation"])
+
+    def test_comparison_strata_preserve_absence_and_not_evaluable(self):
+        comparison = next(row for row in compare_nested_designs(self.document())["comparisons"]
+                          if row["baseline_design"] == "full" and row["nested_design"] == "minimal")
+        self.assertEqual(comparison["by_system"]["synthetic-b"], {
+            "matched_pairs": 0, "ratio_change_evaluable_pairs": 0,
+            "conditions": {field: {} for field in DECISION_FIELDS},
+            "ratio_only_cutoff_sensitivity": {
+                "operator": "<",
+                "counts": [{"cutoff": cutoff, "baseline_below": 0, "nested_below": 0, "disagreements": 0}
+                           for cutoff in (1.49, 1.5, 1.51)],
+                "disagreement_windows": [],
+            },
+            "baseline_only_pairs": 1,
+        })
+        stratum = comparison["by_system"]["synthetic-a"]
+        self.assertEqual((stratum["matched_pairs"], stratum["baseline_only_pairs"],
+                          stratum["ratio_change_evaluable_pairs"]), (2, 1, 1))
+        self.assertEqual(stratum["conditions"][DECISION_FIELDS[0]],
+                         {"met_to_not_evaluable": 1, "met_to_met": 1})
+
+    def test_both_reports_reject_unknown_status_even_outside_shared_pairs(self):
+        from verify_artifacts import scenario_summary
+
+        for invalid in ({"status": "unreviewed"}, {}, None):
+            for record_index in (0, -1):
+                document = self.document()
+                records = document["scenarios"][0]["designs"]["full"]["records"]
+                records[record_index]["decision"] = invalid
+                for report in (compare_nested_designs, scenario_summary):
+                    with self.subTest(report=report.__name__, index=record_index, decision=invalid):
+                        with self.assertRaisesRegex(ValueError, "Unknown synthetic decision status"):
+                            report(document)
+
+    def test_duplicate_scenario_names_are_rejected_in_both_reports(self):
+        from verify_artifacts import scenario_summary
+
+        document = self.document()
+        document["scenarios"].append(dict(document["scenarios"][0]))
+        for report in (compare_nested_designs, scenario_summary):
+            with self.subTest(report=report.__name__):
+                with self.assertRaisesRegex(ValueError, "Duplicate synthetic scenario name"):
+                    report(document)
+
+    def test_duplicate_pairs_and_ambiguous_system_identities_are_rejected(self):
+        from verify_artifacts import scenario_summary
+
+        for invalid_system in ("", "   ", " synthetic-a", "synthetic-a ", None, 1):
+            document = self.document()
+            document["scenarios"][0]["designs"]["full"]["records"][0]["system"] = invalid_system
+            for report in (compare_nested_designs, scenario_summary):
+                with self.subTest(report=report.__name__, system=invalid_system):
+                    with self.assertRaisesRegex(ValueError, "nonempty unambiguous string"):
+                        report(document)
+        document = self.document()
+        records = document["scenarios"][0]["designs"]["full"]["records"]
+        records.append(dict(records[0]))
+        for report in (compare_nested_designs, scenario_summary):
+            with self.subTest(report=report.__name__):
+                with self.assertRaisesRegex(ValueError, "Duplicate synthetic pair"):
+                    report(document)
+
+    def test_cli_flag_requires_compare_nested(self):
+        import subprocess
+        import sys
+        script = Path(__file__).resolve().parent / "verify_artifacts.py"
+        result = subprocess.run([sys.executable, str(script), "--scenario-summary"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires --compare-nested", result.stderr)

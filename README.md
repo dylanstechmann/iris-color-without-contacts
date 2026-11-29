@@ -28,6 +28,21 @@ design and missing from at least one other design. Matched pairs with an
 unevaluable fit are counted separately. The counts describe the stored
 synthetic fits and use the strict `ratio < cutoff` comparison.
 
+Add `--scenario-summary` alongside `--compare-nested` to report observed and
+shared evaluable pair counts per scenario and per exact system identity. The
+scenario `by_system` counts reconcile to scenario totals. Nested comparisons
+also provide `by_system` matched/baseline-only and evaluable paired-ratio
+counts, condition transitions, and strict-cutoff below/disagreement counts
+using the same decision logic. In every archived scenario, MNT-1 and
+synthetic_donor_1 each have 3/2/2 full/reduced/minimal observed pairs and two
+shared evaluable pairs; synthetic_donor_2 has 3/0/0 and no shared pairs. The
+single full-to-minimal disagreement at cutoff 1.497 in the ratio-1.50 scenario
+is MNT-1 replicate 0, consistent with its reported pair window. Absence and
+unevaluable fits remain separate. These descriptive counts reuse nested,
+correlated, common-random-number observations; they are not independent
+replication, pooled-scenario inference, or evidence for a preferred design.
+The isotope old/new `old_fraction` readout remains mandatory.
+
 Omit `--compare-nested` for the receipt check alone. Use `--assumptions PATH` if the run used a different input file.
 
 The optics model melanin spectral shapes now use pinned measured Sarna & Swartz 1988 extinction coefficients (see [analysis/optics-v1-measured-melanin-run-2026-11-09/](analysis/optics-v1-measured-melanin-run-2026-11-09/) and [analysis/hue-window-measured-melanin-run-2026-11-09/](analysis/hue-window-measured-melanin-run-2026-11-09/)). The qualitative finding from the hue-window re-run is unchanged versus the earlier power-law assumption: orange and purple CIELAB windows remain unreachable over a dark pigment-epithelium back, and a strong translucent-red back return is still required.
@@ -62,6 +77,7 @@ The primary cosmetic objective is repeatable living-eye appearance change with p
 - [Expansion plan](research/expansion-plan.md) — goals, phases, resources, budget ranges and milestones from evidence gaps to a bidirectional feasibility verdict.
 - [Feasibility verdict v2 (skeleton)](research/feasibility-verdict-v2.md) — predeclared G7 re-ranking structure and go/no-go criteria; no verdicts recorded.
 - [Milestone and budget ledger](research/milestone-budget-ledger.md) — living milestone tracker, quote-and-spend log, and go/no-go review record.
+- [Evidence-gap and gate matrix](research/evidence-gap-matrix.md) — named candidate gaps mapped to gates G1–G5 and milestones M1–M6, with all owner decisions pending and no contact or spend authorized.
 - [Mechanism shortlist](research/mechanism-shortlist.md) — current prioritization, completed computation and next discriminating questions.
 - [Computational analysis](analysis/README.md) — reproducible models, human iris data checks and workbench runs.
 - [Phase-1 gate evaluator input contract](analysis/README_gates_input_format.md) — strict software checks for units, compound/readout declarations, provenance and shared run metadata; only synthetic fixtures are included, with no facility result or feasibility verdict recorded.

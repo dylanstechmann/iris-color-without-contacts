@@ -1,5 +1,41 @@
 # Reduced-matrix option: simulation-informed cost/precision trade-off
 
+*2026-11-15 paired-update: AI-assisted synthetic analysis; owner review and any decision remain pending.*
+
+## Current paired synthetic evidence — no design recommendation
+
+The November 15 run `analysis/washout-paired-design-simulation-run-2026-11-15/` replaces the earlier single-arm heuristic as the relevant software evidence for comparing paired G1 designs, but it does **not** establish that any design should be adopted. Both arm labels use generic, non-calibrated ground truths. Full/reduced/minimal designs share exact nested observations and system/pair effects, and every candidate retains isotope `old_fraction`, total melanin, and free compound.
+
+**Review correction:** the first development output's record-level Wilson intervals and scenario-mixed no-isotope aggregates were invalid and are not evidence. The corrected run retains only descriptive counts/fractions separately within each scenario/design. Within-system replicates are correlated and scenario/design copies share random numbers or observations, so no count below is an independent-Bernoulli fraction, 95% interval, decision probability, or pooled-scenario result.
+
+| True half-time ratio | Design | Evaluable pairs | Descriptive both-condition count | Descriptive recovery count | Descriptive fit-failure count | Descriptive covariance-failure count |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.00 | full | 9 | 9/9 | 9/9 | 0/18 arm fits | 0/18 |
+| 1.00 | reduced | 4 | 4/4 | 4/4 | 0/8 | 0/8 |
+| 1.00 | minimal | 4 | 4/4 | 4/4 | 0/8 | 0/8 |
+| 1.25 | full | 9 | 9/9 | 9/9 | 0/18 | 0/18 |
+| 1.25 | reduced | 4 | 4/4 | 4/4 | 0/8 | 0/8 |
+| 1.25 | minimal | 4 | 4/4 | 4/4 | 0/8 | 0/8 |
+| 1.50 | full | 9 | 4/9 | 9/9 | 0/18 | 0/18 |
+| 1.50 | reduced | 4 | 2/4 | 4/4 | 0/8 | 0/8 |
+| 1.50 | minimal | 4 | 2/4 | 4/4 | 0/8 | 0/8 |
+| 2.00 | full | 9 | 0/9 | 3/9 | 0/18 | 0/18 |
+| 2.00 | reduced | 4 | 0/4 | 1/4 | 0/8 | 0/8 |
+| 2.00 | minimal | 4 | 0/4 | 1/4 | 0/8 | 0/8 |
+
+"Both proposed conditions" means symmetric fitted half-time ratio `<1.5` **and** both-arm day-14 recovery `>=0.80`. These thresholds are configurable, proposed, not owner-approved, not go/no-go criteria, and not formal equivalence. The report supplies descriptive fit/CI diagnostics without record-level probability intervals; correlated groups of four or nine pairs do not support a probability claim or design preference. At ratio 2.00, mean fitted thiamidol-labelled day-14 recovery was 0.792 (full), 0.784 (reduced), and 0.775 (minimal).
+
+The no-isotope controls remain matched and separate for every scenario/design. For full KT-939-labelled fits, old/new median-CI width ratios were 264.85×/297.63× and covariance failures were 3/9 within each individual scenario; the repeated common-random-number values are not independent confirmations. Full thiamidol-labelled results were, respectively for ratios 1.00, 1.25, 1.50, and 2.00: width ratios 15.54×/16.96× with 1/9 covariance failures, 22.31×/24.46× with 7/9, 2.96×/2.65× with 5/9, and 4.91×/6.07× with 8/9. In each reduced/minimal scenario, covariance failed for 4/4 fits per arm and width ratios were not evaluable. No cross-scenario total or ratio is calculated. Isotope remains mandatory; these are structural identifiability diagnostics, not assay LOD results.
+
+The paired run did not measure biological performance, price, facility capability, donor generalizability, or clinical/ocular outcomes. It provides no basis to revise the historical planning-cost figures, contact a facility, spend money, select minimal/reduced/full, or record gate passage. Any future owner decision requires separate review and document control.
+
+---
+
+## Historical November 10 single-arm heuristic — not a current recommendation
+
+The remainder of this document is retained for provenance. Its single-arm ground truth, averaged donor/replicate heuristic, "Yes/Marginal" measurability labels, cost-direction statements, and "Recommended minimal-first-stage"/"Bottom line" language are historical and are **not** endorsed by the November 15 paired simulation. Do not cite those historical labels as the paired run's findings or as an adopted design.
+
+
 *2026-11-10. AI-assisted analysis; owner-reviewed before any decision.*
 *All simulations are synthetic/hypothetical — no biological material was involved.*
 
@@ -140,3 +176,5 @@ If the owner adopts the Minimal-first-stage option, the deviation must be record
 | Date | Change | Author |
 | --- | --- | --- |
 | 2026-11-10 | Reduced-matrix option created from simulation run `analysis/washout-design-simulation-run-2026-11-10` | AI-assisted analysis; owner decision pending |
+| 2026-11-15 | Paired generic synthetic full/reduced/minimal results added from receipted run; November 10 single-arm heuristic marked historical; no design preferred or adopted and no contact/spend/gate action | AI agent (owner review pending) |
+| 2026-11-16 | Independent-review correction regenerated the paired development run: invalid record-level Wilson intervals and scenario-mixed aggregates removed; only descriptive per-scenario/design matched-fit counts/fractions retained. Superseded output is not valid evidence; no adoption/contact/spend/gate action | AI agent (owner review pending) |

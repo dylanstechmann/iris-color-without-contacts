@@ -1,6 +1,6 @@
 # Frontier versus established
 
-**Date:** 2026-11-27
+**Date:** 2026-11-28
 
 This boundary applies only to the archived synthetic washout analysis and its
 software checks. It does not promote descriptive simulation output into
@@ -57,3 +57,60 @@ Revisit this document when new evidence, data, analysis, or independent review
 changes these boundaries. Record the date and validation scope, preserve the
 distinction between software/archive checks and scientific evidence, and move
 an item only when the new evidence directly supports that change.
+
+## Update — scenario summary (2026-11-27, agent-run)
+
+`verify_artifacts.py` gained `scenario_summary` and a read-only
+`--scenario-summary` flag (requires `--compare-nested`): per-scenario
+observed-pair counts per design plus shared evaluable pairs, explicitly
+descriptive and not independent observations. Empty or duplicate scenario
+names fail closed in both reports. After receipt verification, the CLI checks
+the archived result bytes and parses them once for both reports.
+
+Each archived scenario reports full/reduced/minimal observed pairs of 9/4/4,
+nine pairs in any design, four shared pairs evaluable in all three designs,
+and zero shared unevaluable pairs:
+
+| Scenario | Full | Reduced | Minimal | Any design | Shared evaluable | Shared unevaluable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ratio_1_00` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_1_25` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_1_50` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_2_00` | 9 | 4 | 4 | 9 | 4 | 0 |
+
+Fresh validation passed **130/130** top-level analysis tests in 53.026 seconds
+with no skips. The archived paired verifier with `--compare-nested`,
+`--scenario-summary`, and `--ratio-cutoff 1.497` verified two outputs, four
+sources, and the frozen assumptions. The full-to-minimal `ratio_1_50`
+comparison had one strict-ratio disagreement at 1.497 and zero at each of
+1.49, 1.50, and 1.51. The general verifier passed **120 selected artifacts**.
+Archived artifact and receipt bytes are unchanged. Counts remain descriptive
+per scenario; nested/reused/common-random-number records are not independent,
+and no pooled fractions, Wilson intervals, or significance tests were added.
+Isotope old/new readout remains mandatory in every candidate design.
+
+## Update — system-stratified descriptive counts (2026-11-28, agent-run)
+
+`scenario_summary` now adds `by_system`, and every nested-design comparison
+adds per-system matched/baseline-only, evaluable-ratio, condition-transition,
+and strict-cutoff counts. Both use the existing decision and cutoff logic.
+Nonempty, unambiguous system identities are required, and all system counts
+reconcile to the existing scenario/comparison totals without changing those
+top-level values.
+
+In each archived scenario, MNT-1 and synthetic_donor_1 each have three full
+and two reduced/minimal observed pairs, two three-design matched pairs, and
+two shared evaluable pairs. Synthetic_donor_2 has three full and zero
+reduced/minimal observed pairs and zero matched/shared pairs. Zero shared
+coverage is not an unevaluable result; shared unevaluable pairs remain a
+separate count and are zero in this archive.
+
+At the illustrative 1.497 cutoff, the ratio-1.50 full-to-minimal comparison's
+single disagreement is MNT-1 replicate 0 (1.495056284293369 versus
+1.4995133118240602). MNT-1 baseline/nested below counts are 1/0;
+synthetic_donor_1 is 1/1 with no disagreement; synthetic_donor_2 has no
+matched evaluable pairs and 0/0 below counts. Fresh validation passed
+**132/132** analysis tests in 30.627 seconds and the general verifier again
+passed **120 selected artifacts**. All counts stay within scenario and system;
+no pooled-scenario aggregate, Wilson interval, significance test, probability,
+independent-replication claim, or preferred design is added.

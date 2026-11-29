@@ -202,6 +202,55 @@ The ratio `<1.5` and both-arm day-14 recovery `>=0.80` conditions remain propose
 
 Validation observed after the review correction: focused `test_washout*.py` passed 39/39; full top-level analysis `test_*.py` passed 99/99; measured-melanin optics passed 16/16 with `PYTHONDONTWRITEBYTECODE=1 ../../.venv/bin/python3 -m unittest test_optics_v1 -v` from `analysis/optics-v1-measured-melanin-run-2026-11-09`; no skips were reported. New regressions independently check noiseless forward truths, realized shared arm multipliers, configured true ratios, one-arm failure decisions, every runtime source and assumptions hash, and the saved November 15 receipt/artifacts read-only. The artifact verifier passed 120 selected artifacts with the project `.venv`. The earlier `/usr/bin/python3` 3.12.3 artifact-verifier attempt failed before script execution with `ModuleNotFoundError: No module named 'json'`; the existing `.venv` invocation succeeded. The corrected run was regenerated once after preserving `/tmp/iris-washout-paired-design-simulation-run-2026-11-15-pre-review-backup`; its two output hashes, four runtime-source hashes plus CLI receipt hash, and assumptions hash passed independent read-only verification. An output collision returned exit 2 with unchanged `results.json`. The November 10 archive and legacy washout files remained unchanged.
 
+### Read-only nested comparison and scenario summary
+
+Run the archived paired verifier from the repository root with the documented illustrative ratio cutoff:
+
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 analysis/verify_artifacts.py --paired-washout analysis/washout-paired-design-simulation-run-2026-11-15 --compare-nested --scenario-summary --ratio-cutoff 1.497
+
+`--scenario-summary` requires `--compare-nested` and therefore a paired run. The CLI verifies the receipt, frozen assumptions, four runtime sources and two output artifacts first, then checks the `results.json` bytes again and parses those verified bytes once for both reports. Empty or duplicate scenario names, duplicate system/replicate pairs, and empty, non-string, or whitespace-padded system identities fail closed. `observed_pairs_by_design` counts distinct synthetic system/replicate pairs in each design; `pairs_in_any_design` is their union; `shared_evaluable_pairs` counts the three-design intersection evaluable in all three; and `unevaluable_within_shared_pairs` counts shared pairs unevaluable in at least one design.
+
+Each scenario row's `by_system` mapping repeats `observed_pairs_by_design`, `pairs_in_any_design`, `matched_pairs`, `shared_evaluable_pairs`, and `unevaluable_within_shared_pairs` within one exact system identity. Each nested-comparison row likewise has `by_system` matched/baseline-only counts, evaluable paired-ratio counts, the same condition-transition fields, and strict-cutoff baseline/nested below and disagreement counts with pair windows. Both reports reuse the existing condition-state, three-design, and strict-cutoff implementations. System counts reconcile to their scenario or comparison totals. A system absent from reduced/minimal has zero matched and shared pairs, not an unevaluable fit; unevaluable shared pairs remain a separate count.
+
+The report includes the receipt's exact-byte SHA-256. A reviewer with an
+independently recorded digest can supply `--receipt-sha256 SHA256` to check
+archive identity before reading the receipt's file inventory.
+
+The fresh archived results are identical in all four scenarios:
+
+| Scenario | Full observed | Reduced observed | Minimal observed | Pairs in any design | Shared evaluable | Shared unevaluable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ratio_1_00` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_1_25` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_1_50` | 9 | 4 | 4 | 9 | 4 | 0 |
+| `ratio_2_00` | 9 | 4 | 4 | 9 | 4 | 0 |
+
+The same per-system coverage applies to each archived scenario:
+
+| System | Full observed | Reduced observed | Minimal observed | Any design | Three-design matched | Shared evaluable | Shared unevaluable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `MNT-1` | 3 | 2 | 2 | 3 | 2 | 2 | 0 |
+| `synthetic_donor_1` | 3 | 2 | 2 | 3 | 2 | 2 | 0 |
+| `synthetic_donor_2` | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
+
+These are descriptive counts within each scenario and system, not pooled fractions or inferential statistics. Nested designs reuse observations, within-system replicates are correlated, and scenarios reuse common random numbers; none of these records are independent observations or independent confirmations. No Wilson interval, significance test, preferred-design claim, or pooled-scenario summary is produced. Every candidate design still requires the isotope old/new `old_fraction` readout alongside total melanin and free compound.
+
+Fresh validation on 2026-11-28 passed **132/132** top-level analysis tests in 30.627 seconds with no skips. The paired verifier confirmed two outputs, four sources and the assumptions, with archived `results.json` SHA-256 `15b93eb9598093d710c57f0074604968c39dd5fecc1f778e75523a8d2ad3a11d`. For the full-to-minimal `ratio_1_50` comparison, the strict-ratio counts at cutoffs 1.49/1.497/1.50/1.51 were respectively baseline/nested below 1/1, 2/1, 2/2, and 2/2, with 0/1/0/0 disagreements. At 1.497, the sole disagreement is MNT-1 replicate 0 (baseline 1.495056284293369, minimal 1.4995133118240602); its stratum has baseline/nested below 1/0, synthetic_donor_1 has 1/1 with zero disagreements, and absent synthetic_donor_2 has 0/0 with zero disagreements. The general verifier separately confirmed **120 selected artifacts** and their analysis-script receipt hashes. These are software and archive-identity checks, not scientific validation.
+
+### Reporting-invariant regression checks
+
+`verify_artifacts.py` exposes `verify_reporting_invariants(results)`, and the `--compare-nested` CLI path runs it on the already-verified `results.json` bytes before computing comparisons. It fails closed if any of these invariants break:
+
+- no pooled, matched-aggregate, or Wilson reporting key appears anywhere in the serialized results: every lowercased key equal to `pooled`, starting `pooled_`, containing `_pooled`, starting `matched_aggregate`, or starting `wilson` is rejected, together with the exact names `scenario_aggregate` and `cross_scenario_summary`; a scan of the archived artifacts and paired results found legitimate linearized/delta-method CI-diagnostic keys (`confidence_intervals`, `parameter_ci`, `derived_metric_ci`, `ci_method`), so `p_value`, `significance`, and `probability` are not blanket-rejected and the families stay restricted to pooled/matched/Wilson;
+- scenarios keep their three designs separate: a scenario has only `name`, `half_time_ratio`, and `designs`, each design summary's `n_pairs` equals its own record count, and its semantics declare descriptive reporting within one scenario/design with no scenario pooling;
+- every declared design and every fitted arm retains all three readouts: total melanin (`total`), isotope `old_fraction`, and free compound (`compound`);
+- `isotope_readout` has exactly the keys `required`, `fit_field`, and `interpretation`, with `required` true, `fit_field` `old_fraction`, and the archived identifiability interpretation; each design declaration has exactly its five keys (`timepoints_days`, `replicates`, `systems`, `system_accounting`, `readout_flags`), so an extra or nested `isotope_readout`, `required`, or `enabled` block fails closed; no-isotope fits stay labelled `diagnostic_only_isotope_remains_mandatory`;
+- every record's decision status is `evaluable` or `not_evaluable` (unknown statuses fail closed), and scenario, design, and ratio labels match their enclosing block.
+
+`analysis/test_reporting_invariants.py` applies the verifier to the archived November 15 run read-only, pins its `results.json` SHA-256, hashes the run files before and after, and mutation-tests each rule above by injecting forbidden fields, bare/prefix/suffix pooled, matched-aggregate, and Wilson key variants at top level and nested depths, pooled summaries, missing readouts, contradictory isotope blocks, and unknown statuses. These are reporting and archive-identity checks, not scientific validation. Counts remain descriptive per scenario and design; the isotope readout remains mandatory in every candidate design.
+
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s analysis -p 'test_reporting_invariants.py' -v
+
 ## Replay the paired synthetic washout archive
 
 Use Python 3.12 with NumPy 2.5.4 and SciPy 1.18.1, as in the [GitHub Actions workflow](../.github/workflows/paired-washout.yml). Run from the repository root:

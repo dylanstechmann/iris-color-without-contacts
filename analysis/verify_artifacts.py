@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 from math import isfinite
 from pathlib import Path
 from statistics import median
@@ -16,6 +17,19 @@ DECISION_FIELDS = (
     "both_arms_day14_recovery_at_least_proposed_threshold",
     "both_proposed_conditions_met",
 )
+REQUIRED_READOUTS = ("total", "old_fraction", "compound")
+PAIRED_ARMS = ("KT-939_synthetic", "thiamidol_synthetic")
+DESIGN_NAMES = ("full", "reduced", "minimal")
+DESIGN_OUTPUT_KEYS = {"system_accounting", "summary", "records", "no_isotope_control"}
+FORBIDDEN_REPORTING_KEYS = frozenset({
+    "wilson_95_interval", "matched_aggregate", "scenario_pooled", "pooled_scenario",
+    "scenario_aggregate", "pooled_summary", "cross_scenario_summary",
+})
+ISOTOPE_READOUT_KEYS = {"required", "fit_field", "interpretation"}
+ISOTOPE_READOUT_INTERPRETATION = "old_new_pool_identifiability_only_not_an_assay_lod_measurement"
+DESIGN_DECLARATION_KEYS = {
+    "timepoints_days", "replicates", "systems", "system_accounting", "readout_flags",
+}
 
 
 def digest(path):
@@ -23,9 +37,17 @@ def digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def verify_paired_washout(folder, assumptions, *, source_root=ROOT):
-    """Check the paired run's two outputs, frozen assumptions and four sources."""
-    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8-sig"))
+def verify_paired_washout(folder, assumptions, *, source_root=ROOT, expected_receipt_sha256=None):
+    """Check the paired run's files and optionally its independently recorded receipt digest."""
+    if expected_receipt_sha256 is not None and (
+            not isinstance(expected_receipt_sha256, str)
+            or re.fullmatch(r"[0-9a-f]{64}", expected_receipt_sha256) is None):
+        raise ValueError("Expected receipt SHA-256 must contain 64 lowercase hexadecimal characters.")
+    receipt_bytes = (folder / "receipt.json").read_bytes()
+    receipt_sha256 = hashlib.sha256(receipt_bytes).hexdigest()
+    if expected_receipt_sha256 is not None and receipt_sha256 != expected_receipt_sha256:
+        raise ValueError("Paired washout receipt differs from the expected SHA-256.")
+    receipt = json.loads(receipt_bytes.decode("utf-8-sig"))
     if not isinstance(receipt, dict) or receipt.get("schema_version") != PAIRED_RECEIPT_SCHEMA:
         raise ValueError("Expected a version 2 paired washout receipt.")
     sources = receipt.get("analysis_scripts")
@@ -51,6 +73,7 @@ def verify_paired_washout(folder, assumptions, *, source_root=ROOT):
     return {
         "run_directory": str(folder),
         "receipt_schema": PAIRED_RECEIPT_SCHEMA,
+        "receipt_sha256": receipt_sha256,
         "outputs_verified": len(outputs),
         "results_sha256": outputs["results.json"]["sha256"],
         "sources_verified": len(sources),
@@ -62,16 +85,31 @@ def verify_paired_washout(folder, assumptions, *, source_root=ROOT):
 def _paired_decisions(records):
     decisions = {}
     for record in records:
-        key = (record["system"], record["replicate"])
+        system = record["system"]
+        if not isinstance(system, str) or not system.strip() or system != system.strip():
+            raise ValueError("Synthetic system identity must be a nonempty unambiguous string.")
+        key = (system, record["replicate"])
         if key in decisions:
             raise ValueError(f"Duplicate synthetic pair: {key}")
-        decision = record["decision"]
+        decision = record.get("decision")
+        if not isinstance(decision, dict) or decision.get("status") not in ("evaluable", "not_evaluable"):
+            raise ValueError(f"Unknown synthetic decision status for pair {key}")
         if decision["status"] == "evaluable":
             ratio = decision.get("symmetric_half_time_ratio")
             if type(ratio) not in (int, float) or ratio < 1 or not isfinite(ratio):
                 raise ValueError("Evaluable fits require a finite symmetric half-time ratio of at least one")
         decisions[key] = decision
     return decisions
+
+
+def _decisions_by_system(decisions):
+    """Group exact system/replicate decisions by their nonempty system identity."""
+    grouped = {}
+    for (system, replicate), decision in decisions.items():
+        if not isinstance(system, str) or not system.strip() or system != system.strip():
+            raise ValueError("Synthetic system identity must be a nonempty unambiguous string.")
+        grouped.setdefault(system, {})[(system, replicate)] = decision
+    return grouped
 
 
 def _condition_state(decision, field):
@@ -136,16 +174,269 @@ def _three_design_agreement(decisions, cutoffs):
             "unevaluable_in_one_or_more": len(common) - len(ratios), "operator": "<", "counts": counts}
 
 
-def compare_nested_designs(results, *, additional_cutoffs=()):
-    """Compare proposed conditions over exact system/replicate matches per scenario."""
+def _paired_scenarios(results):
     if (results.get("schema_version") != "washout-paired-design-simulation/2"
             or results.get("data_kind") != "synthetic"):
         raise ValueError("Expected version 2 paired synthetic washout results.")
+    scenarios = results["scenarios"]
+    names = set()
+    for scenario in scenarios:
+        name = scenario["name"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Synthetic scenario name must be a nonempty string.")
+        if name in names:
+            raise ValueError(f"Duplicate synthetic scenario name: {name}")
+        names.add(name)
+    return scenarios
+
+
+def scenario_summary(results):
+    """Per-scenario observed-pair counts per design; descriptive only."""
+    rows = {}
+    for scenario in _paired_scenarios(results):
+        decisions = {
+            name: _paired_decisions(scenario["designs"][name]["records"])
+            for name in ("full", "reduced", "minimal")
+        }
+        agreement = _three_design_agreement(decisions, ())
+        grouped = {design: _decisions_by_system(pairs) for design, pairs in decisions.items()}
+        systems = sorted(set().union(*(set(pairs) for pairs in grouped.values())))
+        by_system = {}
+        for system in systems:
+            system_decisions = {
+                design: pairs.get(system, {}) for design, pairs in grouped.items()
+            }
+            system_agreement = _three_design_agreement(system_decisions, ())
+            by_system[system] = {
+                "observed_pairs_by_design": {
+                    design: counts["observed_pairs"]
+                    for design, counts in system_agreement["coverage_by_design"].items()
+                },
+                "pairs_in_any_design": system_agreement["pairs_in_any_design"],
+                "matched_pairs": system_agreement["matched_pairs"],
+                "shared_evaluable_pairs": system_agreement["evaluable_in_all_three"],
+                "unevaluable_within_shared_pairs": system_agreement["unevaluable_in_one_or_more"],
+            }
+        rows[scenario["name"]] = {
+            "true_synthetic_ratio": scenario["half_time_ratio"],
+            "pairs_in_any_design": agreement["pairs_in_any_design"],
+            "observed_pairs_by_design": {
+                design: counts["observed_pairs"]
+                for design, counts in agreement["coverage_by_design"].items()
+            },
+            "shared_evaluable_pairs": agreement["evaluable_in_all_three"],
+            "unevaluable_within_shared_pairs": agreement["unevaluable_in_one_or_more"],
+            "by_system": by_system,
+        }
+    return {
+        "interpretation": (
+            "descriptive per-scenario pair counts; nested designs reuse observations and "
+            "within-system replicates are correlated, so these are not independent observations"
+        ),
+        "scenarios": rows,
+    }
+
+
+def _forbidden_reporting_key(key):
+    lowered = key.lower()
+    return (
+        lowered in FORBIDDEN_REPORTING_KEYS
+        or lowered == "pooled"
+        or lowered.startswith("pooled_")
+        or "_pooled" in lowered
+        or lowered.startswith("matched_aggregate")
+        or lowered.startswith("wilson")
+    )
+
+
+def _reporting_key_violations(value, path="results"):
+    violations = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str) and _forbidden_reporting_key(key):
+                violations.append(f"{path}.{key}")
+            violations.extend(_reporting_key_violations(child, f"{path}.{key}"))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            violations.extend(_reporting_key_violations(child, f"{path}[{index}]"))
+    return violations
+
+
+def _require_complete_readouts(flags, label):
+    if (not isinstance(flags, dict) or set(flags) != set(REQUIRED_READOUTS)
+            or any(flags[readout] is not True for readout in REQUIRED_READOUTS)):
+        raise ValueError(
+            f"{label} must retain total melanin, isotope old_fraction, and free compound readouts."
+        )
+
+
+def verify_reporting_invariants(results):
+    """Fail closed on pooled or inferential reporting and missing mandatory readouts.
+
+    This validates the serialized shape of one paired synthetic run. It checks
+    reporting rules, not scientific validity, and never modifies the input.
+    """
+    if not isinstance(results, dict):
+        raise ValueError("Paired washout results must be a JSON object.")
+    if results.get("schema_version") != "washout-paired-design-simulation/2":
+        raise ValueError("Expected version 2 paired synthetic washout results.")
+    if results.get("data_kind") != "synthetic":
+        raise ValueError("Paired washout results must remain synthetic.")
+    violations = _reporting_key_violations(results)
+    if violations:
+        raise ValueError(
+            "Forbidden pooled or inferential reporting fields: " + ", ".join(sorted(violations))
+        )
+    for key in ("summary", "decision_counts", "aggregate", "pooled_summary", "cross_scenario_summary"):
+        if key in results:
+            raise ValueError(f"Scenario-pooled top-level field is forbidden: {key}")
+    isotope = results.get("isotope_readout")
+    if (not isinstance(isotope, dict) or set(isotope) != ISOTOPE_READOUT_KEYS
+            or isotope.get("required") is not True
+            or isotope.get("fit_field") != "old_fraction"
+            or isotope.get("interpretation") != ISOTOPE_READOUT_INTERPRETATION):
+        raise ValueError("The isotope old_fraction readout must remain mandatory.")
+    controls = results.get("negative_controls")
+    no_isotope = controls.get("no_isotope") if isinstance(controls, dict) else None
+    if (not isinstance(no_isotope, dict)
+            or no_isotope.get("status") != "diagnostic_only_isotope_remains_mandatory"):
+        raise ValueError("No-isotope fits must remain diagnostic-only negative controls.")
+    designs = results.get("designs")
+    if not isinstance(designs, dict) or set(designs) != set(DESIGN_NAMES):
+        raise ValueError("Full, reduced, and minimal design declarations are required.")
+    for design_name, design in designs.items():
+        if not isinstance(design, dict) or set(design) != DESIGN_DECLARATION_KEYS:
+            raise ValueError(
+                f"Design {design_name} declaration must contain only timepoints, replicates, "
+                "systems, accounting, and readout flags."
+            )
+        _require_complete_readouts(design["readout_flags"], f"Design {design_name}")
+    scenarios = results.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        raise ValueError("Paired washout results must contain scenarios.")
+    seen_scenarios = set()
+    total_records = 0
+    total_arm_records = 0
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            raise ValueError("Each scenario must be an object.")
+        scenario_name = scenario.get("name")
+        if (not isinstance(scenario_name, str) or not scenario_name.strip()
+                or scenario_name in seen_scenarios):
+            raise ValueError("Scenario names must be nonempty and unique.")
+        seen_scenarios.add(scenario_name)
+        if set(scenario) != {"name", "half_time_ratio", "designs"}:
+            raise ValueError(
+                f"Scenario {scenario_name} must not mix designs or carry a pooled summary."
+            )
+        scenario_designs = scenario.get("designs")
+        if not isinstance(scenario_designs, dict) or set(scenario_designs) != set(DESIGN_NAMES):
+            raise ValueError(
+                f"Scenario {scenario_name} must keep full, reduced, and minimal designs separate."
+            )
+        for design_name, output in scenario_designs.items():
+            label = f"{scenario_name}/{design_name}"
+            if not isinstance(output, dict):
+                raise ValueError(f"{label} output must be an object.")
+            if set(output) != DESIGN_OUTPUT_KEYS:
+                raise ValueError(
+                    f"{label} output fields must stay limited to its own summary, records, "
+                    "accounting, and matched control."
+                )
+            records = output.get("records")
+            summary = output.get("summary")
+            if not isinstance(records, list) or not records:
+                raise ValueError(f"{label} must contain primary paired records.")
+            if not isinstance(summary, dict):
+                raise ValueError(f"{label} must contain a design-level summary.")
+            if type(summary.get("n_pairs")) is not int or summary["n_pairs"] != len(records):
+                raise ValueError(
+                    f"{label} summary counts must stay within that scenario/design, not pooled."
+                )
+            semantics = summary.get("summary_semantics")
+            if (not isinstance(semantics, str)
+                    or "within_one_scenario_design_only" not in semantics
+                    or "scenario_pooling" not in semantics):
+                raise ValueError(f"{label} summary must declare descriptive, unpooled semantics.")
+            _paired_decisions(records)
+            for record in records:
+                if record.get("scenario") != scenario_name or record.get("design") != design_name:
+                    raise ValueError(f"{label} record labels must match their enclosing design.")
+                if record.get("scenario_half_time_ratio") != scenario.get("half_time_ratio"):
+                    raise ValueError(f"{label} record ratio must match its enclosing scenario.")
+                arms = record.get("arms")
+                if not isinstance(arms, dict) or set(arms) != set(PAIRED_ARMS):
+                    raise ValueError(f"{label} record must contain both paired arm fits.")
+                for arm_name, arm in arms.items():
+                    _require_complete_readouts(
+                        arm.get("readout_flags") if isinstance(arm, dict) else None,
+                        f"{label} arm fit {arm_name}",
+                    )
+                    total_arm_records += 1
+            control = output.get("no_isotope_control")
+            if not isinstance(control, dict):
+                raise ValueError(f"{label} must retain its matched no-isotope control.")
+            for summary_key in ("primary_summary", "no_isotope_summary"):
+                control_summary = control.get(summary_key)
+                if (not isinstance(control_summary, dict)
+                        or type(control_summary.get("n_pairs")) is not int
+                        or control_summary["n_pairs"] != len(records)):
+                    raise ValueError(
+                        f"{label} {summary_key} must stay matched within this scenario/design."
+                    )
+            matching = control.get("matching")
+            if not isinstance(matching, str) or "no_scenario_pooling" not in matching:
+                raise ValueError(f"{label} no-isotope control must declare no scenario pooling.")
+            if control.get("interpretation") != (
+                    "structural_identifiability_diagnostic_not_an_assay_LOD_measurement"):
+                raise ValueError(f"{label} no-isotope control must remain an identifiability diagnostic.")
+            total_records += len(records)
+    return {
+        "schema_version": results["schema_version"],
+        "scenarios": len(scenarios),
+        "designs_per_scenario": len(DESIGN_NAMES),
+        "scenario_design_summaries": len(scenarios) * len(DESIGN_NAMES),
+        "primary_records": total_records,
+        "arm_records": total_arm_records,
+        "required_readouts": list(REQUIRED_READOUTS),
+        "forbidden_fields_absent": sorted(FORBIDDEN_REPORTING_KEYS),
+        "scenario_design_counts_separate": True,
+        "isotope_readout_mandatory": True,
+        "no_isotope_control": "diagnostic_only",
+        "unknown_decision_statuses": 0,
+    }
+
+
+def _matched_comparison_counts(matches, cutoffs):
+    """Reuse condition and strict-cutoff logic for total and per-system matches."""
+    condition_counts = {}
+    for field in DECISION_FIELDS:
+        transitions = {}
+        for _, before, after in matches:
+            label = f"{_condition_state(before, field)}_to_{_condition_state(after, field)}"
+            transitions[label] = transitions.get(label, 0) + 1
+        condition_counts[field] = transitions
+    ratios = [
+        (key, before["symmetric_half_time_ratio"], after["symmetric_half_time_ratio"])
+        for key, before, after in matches
+        if before["status"] == after["status"] == "evaluable"
+    ]
+    return {
+        "matched_pairs": len(matches),
+        "ratio_change_evaluable_pairs": len(ratios),
+        "conditions": condition_counts,
+        "ratio_only_cutoff_sensitivity": _ratio_cutoff_sensitivity(ratios, cutoffs),
+    }, ratios
+
+
+def compare_nested_designs(results, *, additional_cutoffs=()):
+    """Compare proposed conditions over exact system/replicate matches per scenario."""
+    scenarios = _paired_scenarios(results)
     proposed_cutoff = results["proposed_decision_metadata"]["symmetric_half_time_ratio"]["threshold"]
     cutoffs = sorted({proposed_cutoff - 0.01, proposed_cutoff, proposed_cutoff + 0.01, *additional_cutoffs})
     comparisons = []
     three_design_agreement = []
-    for scenario in results["scenarios"]:
+    for scenario in scenarios:
         decisions = {
             name: _paired_decisions(scenario["designs"][name]["records"])
             for name in ("full", "reduced", "minimal")
@@ -156,30 +447,28 @@ def compare_nested_designs(results, *, additional_cutoffs=()):
             if not child or child.keys() - parent.keys():
                 raise ValueError(f"Expected {nested} pairs nested in {baseline} for {scenario['name']}")
             matches = [(key, parent[key], child[key]) for key in sorted(child)]
-            condition_counts = {}
-            for field in DECISION_FIELDS:
-                transitions = {}
-                for _, before, after in matches:
-                    label = f"{_condition_state(before, field)}_to_{_condition_state(after, field)}"
-                    transitions[label] = transitions.get(label, 0) + 1
-                condition_counts[field] = transitions
-            ratios = [
-                (key, before["symmetric_half_time_ratio"], after["symmetric_half_time_ratio"])
-                for key, before, after in matches
-                if before["status"] == after["status"] == "evaluable"
-            ]
+            matched_counts, ratios = _matched_comparison_counts(matches, cutoffs)
             changes = [abs(after - before) for _, before, after in ratios]
+            matches_by_system = {}
+            for match in matches:
+                matches_by_system.setdefault(match[0][0], []).append(match)
+            by_system = {}
+            for system, system_parent in sorted(_decisions_by_system(parent).items()):
+                system_matches = matches_by_system.get(system, [])
+                system_counts, _ = _matched_comparison_counts(system_matches, cutoffs)
+                by_system[system] = {
+                    **system_counts,
+                    "baseline_only_pairs": len(system_parent) - len(system_matches),
+                }
             comparisons.append({
                 "scenario": scenario["name"],
                 "true_synthetic_ratio": scenario["half_time_ratio"],
                 "baseline_design": baseline,
                 "nested_design": nested,
-                "matched_pairs": len(matches),
+                **matched_counts,
                 "baseline_only_pairs": len(parent) - len(matches),
-                "ratio_change_evaluable_pairs": len(changes),
                 "median_absolute_ratio_change": median(changes) if changes else None,
-                "conditions": condition_counts,
-                "ratio_only_cutoff_sensitivity": _ratio_cutoff_sensitivity(ratios, cutoffs),
+                "by_system": by_system,
             })
         three_design_agreement.append({"scenario": scenario["name"],
                                        **_three_design_agreement(decisions, cutoffs)})
@@ -291,32 +580,46 @@ def main(argv=None):
                         help="Verify one paired synthetic washout run")
     parser.add_argument("--assumptions", type=Path,
                         help="Assumptions file used for the paired washout run")
+    parser.add_argument("--receipt-sha256", metavar="SHA256",
+                        help="Require this independently recorded receipt digest")
     parser.add_argument("--compare-nested", action="store_true",
                         help="Summarize matched changes between verified synthetic designs")
     parser.add_argument("--ratio-cutoff", type=float, action="append", default=[], metavar="RATIO",
                         help="Include an extra illustrative cutoff in the nested comparison (repeatable)")
+    parser.add_argument("--scenario-summary", action="store_true",
+                        help="Add descriptive per-scenario observed-pair counts (requires --compare-nested)")
     args = parser.parse_args(argv)
     if args.ratio_cutoff and not args.compare_nested:
         parser.error("--ratio-cutoff requires --compare-nested")
+    if args.scenario_summary and not args.compare_nested:
+        parser.error("--scenario-summary requires --compare-nested")
     if any(not isfinite(cutoff) or cutoff < 1 for cutoff in args.ratio_cutoff):
         parser.error("--ratio-cutoff must be finite and at least 1")
     if args.paired_washout is None:
         if args.assumptions is not None:
             parser.error("--assumptions requires --paired-washout")
+        if args.receipt_sha256 is not None:
+            parser.error("--receipt-sha256 requires --paired-washout")
         if args.compare_nested:
             parser.error("--compare-nested requires --paired-washout")
         check()
         return 0
     assumptions = args.assumptions or ROOT / "washout_design_assumptions.json"
     try:
-        verified = verify_paired_washout(args.paired_washout, assumptions)
+        verified = verify_paired_washout(
+            args.paired_washout, assumptions, expected_receipt_sha256=args.receipt_sha256,
+        )
         if args.compare_nested:
             result_bytes = (args.paired_washout / "results.json").read_bytes()
             if hashlib.sha256(result_bytes).hexdigest() != verified["results_sha256"]:
                 raise ValueError("Paired washout results changed after verification.")
+            results = json.loads(result_bytes)
+            verified["reporting_invariants"] = verify_reporting_invariants(results)
             verified["nested_design_comparison"] = compare_nested_designs(
-                json.loads(result_bytes), additional_cutoffs=args.ratio_cutoff,
+                results, additional_cutoffs=args.ratio_cutoff,
             )
+            if args.scenario_summary:
+                verified["scenario_summary"] = scenario_summary(results)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(verified, sort_keys=True))

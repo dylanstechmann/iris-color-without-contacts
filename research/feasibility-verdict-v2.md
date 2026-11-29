@@ -34,6 +34,8 @@ This document re-ranks the five mechanism-shortlist branches on new data collect
 
 ---
 
+The current gate and milestone mapping for the named evidence gaps is tracked in [`research/evidence-gap-matrix.md`](evidence-gap-matrix.md), including the mandatory isotope `old_fraction` readout and descriptive per-scenario/per-system reporting rules. All owner decisions remain pending; no facility contact, spend, design adoption, or gate passage is recorded there or here.
+
 ## Predeclared go/no-go criteria for a Phase-2 (pre-ocular) program
 
 The owner must fill the blanks before the M6 review. These thresholds define whether the program advances.
