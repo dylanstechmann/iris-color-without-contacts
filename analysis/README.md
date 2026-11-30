@@ -251,6 +251,15 @@ Fresh validation on 2026-11-28 passed **132/132** top-level analysis tests in 30
 
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s analysis -p 'test_reporting_invariants.py' -v
 
+### Scenario-coverage audit
+
+`analysis/audit_scenario_coverage.py` cross-verifies the declared scenario set in `washout_design_assumptions.json` against the scenario names reported in a paired-design `results.json`—a declared-versus-reported coverage check no earlier script performed—and emits descriptive per-scenario counts only:
+
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 analysis/audit_scenario_coverage.py --assumptions analysis/washout_design_assumptions.json --results analysis/washout-paired-design-simulation-run-2026-11-15/results.json
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s analysis -p 'test_scenario_coverage.py' -v
+
+Declared and reported scenario ID sets must match exactly (a missing or extra scenario fails closed), declared and reported half-time ratios must agree, duplicate scenario IDs and duplicate (system, replicate) pairs within one scenario/design fail closed, and any pooled or Wilson reporting key anywhere in either document fails closed, reusing the forbidden-key patterns of `audit_strata_reporting.py`. Every fitted arm must retain the mandatory isotope `old_fraction` readout alongside `total` and `compound`. Output uses schema `iris-scenario-coverage-audit/1` with flags `descriptive_per_scenario_only: true`, `pooled_statistics_allowed: false`, and `confirmatory_claim_allowed: false`, plus SHA-256 pins of both input files; `--fixture` audits a synthetic fixture that embeds both documents, and `--out` refuses to overwrite an existing path. Counts stay within one scenario and design; correlated records and reused scenarios are not independent observations, so no pooled-scenario statistic and no Wilson interval is produced. Fresh validation on 2026-11-29 passed 17/17 new scenario-coverage tests, the full top-level analysis suite passed 174/174 (157 prior + 17 new) with the project `.venv`, and the general verifier still confirmed 120 selected artifacts with the archived `results.json` SHA-256 `15b93eb9598093d710c57f0074604968c39dd5fecc1f778e75523a8d2ad3a11d` unchanged.
+
 ## Replay the paired synthetic washout archive
 
 Use Python 3.12 with NumPy 2.5.4 and SciPy 1.18.1, as in the [GitHub Actions workflow](../.github/workflows/paired-washout.yml). Run from the repository root:
