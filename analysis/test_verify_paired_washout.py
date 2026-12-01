@@ -1,6 +1,7 @@
 import json
 from collections import Counter
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -10,6 +11,30 @@ from verify_artifacts import DECISION_FIELDS, compare_nested_designs, digest, ve
 
 
 class PairedReceiptTest(unittest.TestCase):
+    def test_pinned_results_with_duplicate_fields_are_rejected_by_comparison(self):
+        root = Path(__file__).resolve().parent
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp) / "archive"
+            shutil.copytree(root / "washout-paired-design-simulation-run-2026-11-15", run)
+            results = run / "results.json"
+            original = results.read_bytes()
+            ambiguous = original.replace(b'"replicate":', b'"replicate": 99, "replicate":', 1)
+            self.assertNotEqual(original, ambiguous)
+            results.write_bytes(ambiguous)
+            receipt_path = run / "receipt.json"
+            receipt = json.loads(receipt_path.read_bytes())
+            receipt["outputs"]["results.json"] = {
+                "sha256": digest(results), "bytes": len(ambiguous),
+            }
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+            outcome = subprocess.run(
+                [sys.executable, str(root / "verify_artifacts.py"),
+                 "--paired-washout", str(run), "--compare-nested"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(outcome.returncode, 2)
+            self.assertIn("Duplicate archive JSON field: replicate", outcome.stderr)
+
     def test_cli_reproduces_archive_cutoff_example(self):
         root = Path(__file__).resolve().parent
         run = root / "washout-paired-design-simulation-run-2026-11-15"
@@ -225,6 +250,10 @@ class PairedReceiptTest(unittest.TestCase):
                                 original_pin)
             with self.assertRaisesRegex(ValueError, "receipt differs from the expected SHA-256"):
                 verify_paired_washout(run, assumptions, source_root=source, expected_receipt_sha256=original_pin)
+            ambiguous = receipt_bytes.replace(b'"bytes":', b'"bytes": 999, "bytes":', 1)
+            receipt_path.write_bytes(ambiguous)
+            with self.assertRaisesRegex(ValueError, "Duplicate archive JSON field: bytes"):
+                verify_paired_washout(run, assumptions, source_root=source)
             receipt_path.write_bytes(receipt_bytes)
 
             (run / "results.json").write_text("tamper!", encoding="utf-8")

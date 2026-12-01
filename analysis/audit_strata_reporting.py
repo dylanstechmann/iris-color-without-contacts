@@ -3,7 +3,8 @@
 
 Validates a synthetic strata reporting fixture against project statistical-independence
 and mandatory isotope-readout invariants, then emits a descriptive per-scenario count
-table without pooled-scenario aggregates or Wilson intervals.
+table with per-status entries (evaluable / unevaluable / missing) without pooled-scenario
+aggregates or Wilson intervals.
 
 This is a software reporting-invariant check, not scientific or clinical validation.
 Developed by AI assistant; owner-reviewed before interpretation.
@@ -264,6 +265,9 @@ def audit_strata_fixture(
         by_system: dict[str, dict[str, int]] = {}
         exclusion_reasons: dict[str, int] = {}
         missing_reasons: dict[str, int] = {}
+        status_entries: dict[str, list[dict[str, Any]]] = {
+            "evaluable": [], "unevaluable": [], "missing": [],
+        }
         seen_record_ids: set[str] = set()
         seen_pairs: set[tuple[str, int | str]] = set()
 
@@ -340,6 +344,18 @@ def audit_strata_fixture(
                     )
                     missing_reasons[m_reason] = missing_reasons.get(m_reason, 0) + 1
 
+            entry: dict[str, Any] = {
+                "record_id": record_id,
+                "system": system,
+                "replicate": replicate,
+            }
+            if status == "unevaluable":
+                entry["exclusion_reason"] = record.get("exclusion_reason")
+                entry["old_fraction_retained"] = True
+            elif status == "missing":
+                entry["missing_reason"] = record.get("missing_reason")
+            status_entries[status].append(entry)
+
             counts[status] += 1
             sys_counts = by_system.setdefault(
                 system, {"evaluable": 0, "unevaluable": 0, "missing": 0, "total_strata_records": 0}
@@ -359,6 +375,7 @@ def audit_strata_fixture(
             },
             "unevaluable_exclusion_reasons": dict(sorted(exclusion_reasons.items())),
             "missing_reasons": dict(sorted(missing_reasons.items())),
+            "status_entries": status_entries,
             "by_system": ordered_systems,
             "count_semantics": (
                 "descriptive_within_single_scenario_only_missing_not_coerced_to_zero_"
@@ -377,10 +394,13 @@ def audit_strata_fixture(
         "scenario_count": len(scenario_rows),
         "per_scenario_counts": scenario_rows,
         "interpretation": (
-            "Descriptive per-scenario strata counts only. Missing strata remain "
-            "explicitly uncollected and are never coerced to zero or pooled. "
-            "Correlated records and reused scenarios are not independent observations; "
-            "no pooled-scenario inference or Wilson intervals are produced."
+            "Descriptive per-scenario strata counts and per-status entries only. "
+            "Evaluable, unevaluable and missing strata stay distinct: an unevaluable "
+            "entry keeps its exclusion_reason and the mandatory old_fraction isotope "
+            "readout, and a missing stratum remains explicitly uncollected and is never "
+            "coerced to zero or pooled. Correlated records and reused scenarios are not "
+            "independent observations; no pooled-scenario inference or Wilson intervals "
+            "are produced."
         ),
         "scientific_review": "not_established_by_this_tool",
     }

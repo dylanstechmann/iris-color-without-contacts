@@ -38,6 +38,7 @@ from audit_strata_reporting import (  # noqa: E402
     sha256_file,
 )
 from verify_artifacts import (  # noqa: E402
+    load_unique_json,
     scenario_summary,
     verify_paired_washout,
     verify_reporting_invariants,
@@ -57,6 +58,41 @@ PINNED_EVIDENCE_GAP_MATRIX_SHA256 = (
 
 class DeskReceiptError(ValueError):
     """Raised when desk receipt inputs fail verification or pin checks."""
+
+
+def _strata_status_carriage(per_scenario_counts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Carry the evaluable/unevaluable/missing distinction into the receipt summary.
+
+    Each scenario keeps its three statuses as separate counts and entry lists so a
+    missing stratum is never conflated with an unevaluable one or with zero, and an
+    unevaluable entry keeps its exclusion_reason and the mandatory old_fraction
+    isotope readout flag.
+    """
+    return {
+        "statuses": ["evaluable", "unevaluable", "missing"],
+        "statuses_distinct": True,
+        "missing_never_coerced_to_zero": True,
+        "unevaluable_keeps_exclusion_reason": True,
+        "unevaluable_keeps_old_fraction": True,
+        "count_semantics": (
+            "descriptive_within_single_scenario_only_missing_not_coerced_to_zero_"
+            "no_scenario_pooling_no_wilson_intervals"
+        ),
+        "per_scenario": [
+            {
+                "scenario_id": row["scenario_id"],
+                "total_strata_records": row["counts"]["total_strata_records"],
+                "statuses": {
+                    status: {
+                        "count": row["counts"][status],
+                        "entries": row["status_entries"][status],
+                    }
+                    for status in ("evaluable", "unevaluable", "missing")
+                },
+            }
+            for row in per_scenario_counts
+        ],
+    }
 
 
 def _rel_posix(path: Path) -> str:
@@ -96,7 +132,7 @@ def build_desk_receipt(
         results_bytes = (paired_washout_dir / "results.json").read_bytes()
         if hashlib.sha256(results_bytes).hexdigest() != verified_paired["results_sha256"]:
             raise DeskReceiptError("Paired washout results changed after verification.")
-        results_data = json.loads(results_bytes.decode("utf-8"))
+        results_data = load_unique_json(results_bytes)
         invariants = verify_reporting_invariants(results_data)
         paired_summary = scenario_summary(results_data)
     except (KeyError, OSError, TypeError, ValueError) as exc:
@@ -175,6 +211,9 @@ def build_desk_receipt(
                 "scenario_count": strata_audit["scenario_count"],
                 "isotope_readout_retained": strata_audit["isotope_readout_retained"],
                 "per_scenario_counts": strata_audit["per_scenario_counts"],
+                "status_carriage": _strata_status_carriage(
+                    strata_audit["per_scenario_counts"]
+                ),
             },
         },
         "concentration_ladder_policy": {

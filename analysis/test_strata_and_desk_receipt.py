@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,10 @@ EXPECTED_PAIRED_RECEIPT_SHA256 = (
 EXPECTED_PAIRED_RESULTS_SHA256 = (
     "15b93eb9598093d710c57f0074604968c39dd5fecc1f778e75523a8d2ad3a11d"
 )
+EXPECTED_DESK_RECEIPT_SHA256 = (
+    "6ed9608b6581c7bb5e1265f089d90eabde6b2c53984dbc918bbf127e4c58b662"
+)
+EXPECTED_DESK_RECEIPT_BYTES = 21957
 
 
 def load_fixture_copy() -> dict:
@@ -289,9 +294,53 @@ class DeskReceiptExportTests(unittest.TestCase):
             counts_block["strata_reporting_audit"]["scenario_count"], 3
         )
 
+    def test_untouched_archive_desk_receipt_is_byte_identical(self):
+        payload = serialize_receipt(build_desk_receipt()).encode("utf-8")
+        self.assertEqual(len(payload), EXPECTED_DESK_RECEIPT_BYTES)
+        self.assertEqual(
+            hashlib.sha256(payload).hexdigest(), EXPECTED_DESK_RECEIPT_SHA256
+        )
+
     def test_rejects_mismatched_gap_matrix_pin(self):
         with self.assertRaisesRegex(DeskReceiptError, "Evidence gap matrix SHA-256 mismatch"):
             build_desk_receipt(expected_gap_matrix_sha256="0" * 64)
+
+    def test_duplicate_results_fields_fail_closed_for_desk_receipt_and_nested_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "paired-run"
+            shutil.copytree(DEFAULT_PAIRED_WASHOUT_DIR, run)
+            results_path = run / "results.json"
+            ambiguous = results_path.read_bytes().replace(
+                b'"replicate":', b'"replicate": 99, "replicate":', 1
+            )
+            results_path.write_bytes(ambiguous)
+            receipt_path = run / "receipt.json"
+            receipt = json.loads(receipt_path.read_bytes())
+            receipt["outputs"]["results.json"] = {
+                "sha256": hashlib.sha256(ambiguous).hexdigest(),
+                "bytes": len(ambiguous),
+            }
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+
+            # Desk export must fail closed instead of emitting a receipt for ambiguous bytes.
+            with self.assertRaisesRegex(DeskReceiptError, "Duplicate archive JSON field"):
+                build_desk_receipt(paired_washout_dir=run)
+
+            # Nested-comparison CLI already rejected the same document; keep it pinned.
+            nested = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "verify_artifacts.py"),
+                    "--paired-washout",
+                    str(run),
+                    "--compare-nested",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(nested.returncode, 2)
+            self.assertIn("Duplicate archive JSON field: replicate", nested.stderr)
 
     def test_cli_export_to_stdout_and_file_and_refuses_overwrite(self):
         proc = subprocess.run(
