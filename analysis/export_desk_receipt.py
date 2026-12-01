@@ -38,6 +38,7 @@ from audit_strata_reporting import (  # noqa: E402
     sha256_file,
 )
 from verify_artifacts import (  # noqa: E402
+    load_unique_json,
     scenario_summary,
     verify_paired_washout,
     verify_reporting_invariants,
@@ -131,7 +132,7 @@ def build_desk_receipt(
         results_bytes = (paired_washout_dir / "results.json").read_bytes()
         if hashlib.sha256(results_bytes).hexdigest() != verified_paired["results_sha256"]:
             raise DeskReceiptError("Paired washout results changed after verification.")
-        results_data = json.loads(results_bytes.decode("utf-8"))
+        results_data = load_unique_json(results_bytes)
         invariants = verify_reporting_invariants(results_data)
         paired_summary = scenario_summary(results_data)
     except (KeyError, OSError, TypeError, ValueError) as exc:

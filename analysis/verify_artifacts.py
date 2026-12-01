@@ -37,6 +37,20 @@ def digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _unique_archive_fields(pairs):
+    fields = {}
+    for name, value in pairs:
+        if name in fields:
+            raise ValueError(f"Duplicate archive JSON field: {name}")
+        fields[name] = value
+    return fields
+
+
+def load_unique_json(data: bytes):
+    """Parse archive JSON bytes strictly, rejecting duplicate fields at any nesting depth."""
+    return json.loads(data, object_pairs_hook=_unique_archive_fields)
+
+
 def verify_paired_washout(folder, assumptions, *, source_root=ROOT, expected_receipt_sha256=None):
     """Check the paired run's files and optionally its independently recorded receipt digest."""
     if expected_receipt_sha256 is not None and (
@@ -47,7 +61,7 @@ def verify_paired_washout(folder, assumptions, *, source_root=ROOT, expected_rec
     receipt_sha256 = hashlib.sha256(receipt_bytes).hexdigest()
     if expected_receipt_sha256 is not None and receipt_sha256 != expected_receipt_sha256:
         raise ValueError("Paired washout receipt differs from the expected SHA-256.")
-    receipt = json.loads(receipt_bytes.decode("utf-8-sig"))
+    receipt = json.loads(receipt_bytes.decode("utf-8-sig"), object_pairs_hook=_unique_archive_fields)
     if not isinstance(receipt, dict) or receipt.get("schema_version") != PAIRED_RECEIPT_SCHEMA:
         raise ValueError("Expected a version 2 paired washout receipt.")
     sources = receipt.get("analysis_scripts")
@@ -513,7 +527,7 @@ def check():
         ("target-snapshots-2026-10-17", None),
     ]:
         folder = ROOT / name
-        receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8-sig"))
+        receipt = load_unique_json((folder / "receipt.json").read_bytes())
         entries = ((row["file"], row) for row in receipt) if key is None else receipt[key].items()
         for relative, spec in entries:
             path = (folder / relative).resolve()
@@ -522,33 +536,33 @@ def check():
             if not path.is_file() or path.stat().st_size != spec["bytes"] or digest(path) != spec["sha256"]:
                 raise ValueError("Artifact mismatch: " + str(path))
             checked += 1
-    model = json.loads((ROOT / "feasibility-run-2026-10-17" / "receipt.json").read_text())
-    atlas = json.loads((ROOT / "iris-atlas-run-2026-10-17" / "receipt.json").read_text())
+    model = load_unique_json((ROOT / "feasibility-run-2026-10-17" / "receipt.json").read_bytes())
+    atlas = load_unique_json((ROOT / "iris-atlas-run-2026-10-17" / "receipt.json").read_bytes())
     if digest(ROOT / "simulate_feasibility.py") != model["script_sha256"]:
         raise ValueError("Model source differs from run receipt.")
     if digest(ROOT / "check_iris_targets.py") != atlas["script_sha256"]:
         raise ValueError("Iris analysis source differs from run receipt.")
-    hue = json.loads((ROOT / "hue-window-run-2026-10-26-calibrated" / "receipt.json").read_text())
+    hue = load_unique_json((ROOT / "hue-window-run-2026-10-26-calibrated" / "receipt.json").read_bytes())
     if digest(ROOT / "simulate_hue_window.py") != hue["script_sha256"]:
         raise ValueError("Hue-window source differs from run receipt.")
-    if json.loads((ROOT / "hue_window_assumptions.json").read_text()) != hue["assumptions"]:
+    if load_unique_json((ROOT / "hue_window_assumptions.json").read_bytes()) != hue["assumptions"]:
         raise ValueError("Hue-window assumptions differ from run receipt.")
     for relative, spec in hue["inputs"].items():
         path = ROOT / relative
         if path.stat().st_size != spec["bytes"] or digest(path) != spec["sha256"]:
             raise ValueError("Hue-window input differs from run receipt: " + relative)
         checked += 1
-    exposure = json.loads((ROOT / "exposure-run-2026-10-17" / "receipt.json").read_text())
+    exposure = load_unique_json((ROOT / "exposure-run-2026-10-17" / "receipt.json").read_bytes())
     if digest(ROOT / "simulate_exposure.py") != exposure["script_sha256"]:
         raise ValueError("Exposure source differs from run receipt.")
-    if json.loads((ROOT / "exposure_assumptions.json").read_text()) != exposure["assumptions"]:
+    if load_unique_json((ROOT / "exposure_assumptions.json").read_bytes()) != exposure["assumptions"]:
         raise ValueError("Exposure assumptions differ from run receipt.")
-    binding = json.loads((ROOT / "binding-benchmark-run-2026-10-17" / "receipt.json").read_text())
+    binding = load_unique_json((ROOT / "binding-benchmark-run-2026-10-17" / "receipt.json").read_bytes())
     if digest(ROOT / "build_binding_benchmark.py") != binding["script_sha256"]:
         raise ValueError("Binding benchmark source differs from run receipt.")
     if digest(ROOT / "binding_benchmark_inputs.json") != binding["input_sha256"]:
         raise ValueError("Binding benchmark inputs differ from run receipt.")
-    ampyrone = json.loads((ROOT / "ampyrone-data-run-2026-10-17" / "receipt.json").read_text())
+    ampyrone = load_unique_json((ROOT / "ampyrone-data-run-2026-10-17" / "receipt.json").read_bytes())
     for script, expected_hash in ampyrone["analysis_scripts"].items():
         if digest(ROOT / script) != expected_hash:
             raise ValueError("Ampyrone analysis source differs from receipt: " + script)
@@ -556,16 +570,16 @@ def check():
         ("withdrawal-evidence-run-2026-10-17", "extract_withdrawal_evidence.py", "withdrawal_clinical_inputs.json", "clinical_inputs_sha256"),
         ("recovery-identifiability-run-2026-10-17", "demonstrate_recovery_identifiability.py", "recovery_identifiability_assumptions.json", "assumptions_sha256"),
     ]:
-        run_receipt = json.loads((ROOT / folder / "receipt.json").read_text())
+        run_receipt = load_unique_json((ROOT / folder / "receipt.json").read_bytes())
         if digest(ROOT / script) != run_receipt["script_sha256"] or digest(ROOT / input_file) != run_receipt[input_key]:
             raise ValueError("Recovery/withdrawal source or input differs from receipt: " + script)
-    comparison = json.loads((ROOT / "kt939-comparison-run-2026-10-22" / "receipt.json").read_text())
+    comparison = load_unique_json((ROOT / "kt939-comparison-run-2026-10-22" / "receipt.json").read_bytes())
     if digest(ROOT / "compare_kt939_thiamidol.py") != comparison["script_sha256"]:
         raise ValueError("KT-939 comparison script differs from run receipt.")
     reference = ROOT / "binding-benchmark-run-2026-10-17/pubchem/thiamidol.pubchem.json"
     if digest(reference) != comparison["reference_sha256"]:
         raise ValueError("KT-939 comparison reference differs from run receipt.")
-    prior_sources = json.loads((ROOT / "withdrawal-evidence-run-2026-10-17/sources.json").read_text())
+    prior_sources = load_unique_json((ROOT / "withdrawal-evidence-run-2026-10-17/sources.json").read_bytes())
     if comparison["source_xml_sha256"] != next(row["sha256"] for row in prior_sources if row["file"] == "kt939.xml"):
         raise ValueError("KT-939 XML source hash differs from qualified withdrawal snapshot.")
     for name, receipt_name, script in [
@@ -574,7 +588,7 @@ def check():
         ("ip3r2-data-run-2026-10-17", "receipt.json", "extract_ip3r2_data.py"),
     ]:
         folder = ROOT / name
-        receipt = json.loads((folder / receipt_name).read_text(encoding="utf-8"))
+        receipt = load_unique_json((folder / receipt_name).read_bytes())
         entries = receipt["files"]
         if isinstance(entries, list):
             entries = {row["path"]: row for row in entries}
@@ -630,7 +644,7 @@ def main(argv=None):
             result_bytes = (args.paired_washout / "results.json").read_bytes()
             if hashlib.sha256(result_bytes).hexdigest() != verified["results_sha256"]:
                 raise ValueError("Paired washout results changed after verification.")
-            results = json.loads(result_bytes)
+            results = load_unique_json(result_bytes)
             verified["reporting_invariants"] = verify_reporting_invariants(results)
             verified["nested_design_comparison"] = compare_nested_designs(
                 results, additional_cutoffs=args.ratio_cutoff,
